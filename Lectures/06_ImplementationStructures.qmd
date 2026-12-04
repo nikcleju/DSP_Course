@@ -8,27 +8,28 @@ title: "Chapter VI. Implementation of Digital Systems"
 
 * We will see different methods of implementing systems
     * mostly LTI systems
-    
+
 * Differences
     * computational complexity (number of operations)
     * memory requirements
     * finite-precision effects
     * flexibility
-    
+
 * Block diagrams (structures)
     * can be implemented either in HW or SW
-    
+
 ### Direct-Form I
 
 * A LTI system is described by the difference equation
 $$\begin{split}
 y[n] =& -\sum_{k=1}^N a_k y[n-k] + -\sum_{k=1}^M b_k x[n-k] \\
-=& -a_1 y[n-1] - a_2 y[n-2] -... - a_N y[n-N] + b_0 x[n] + b_1 x[n-1] + ... + b_M x[n-M]
+=& -a_1 y[n-1] - a_2 y[n-2] -... - a_N y[n-N] + \\
+& \;\;\;\; + b_0 x[n] + b_1 x[n-1] + ... + b_M x[n-M]
 \end{split}$$
 
-* **Direct-Form I** structure = directly implementing this equation 
+* **Direct-Form I** structure = directly implementing this equation
 
-* Main disadvantage: too many delay blocks (approx. $2x$ filter order)
+* Main disadvantage: too many delay blocks (approx. $2 \times$ filter order)
 
 ### Direct-Form I
 
@@ -38,7 +39,7 @@ y[n] =& -\sum_{k=1}^N a_k y[n-k] + -\sum_{k=1}^M b_k x[n-k] \\
 
 ### Direct-Form I
 
-![Direct-Form I structure](img/DF1.png){#id .class width=55%}
+![Direct-Form I structure. Extend the structure downwards to include all the $a_k$ and $b_k$ terms of the system.](img/DF1.png){#id .class width=55%}
 
 
 ### Direct-Form II
@@ -60,7 +61,7 @@ y[n] =& -\sum_{k=1}^N a_k y[n-k] + -\sum_{k=1}^M b_k x[n-k] \\
 
 ### Direct-Form II
 
-![Direct-Form II structure](img/DF2.png){#id .class width=55%}
+![Direct-Form II structure. Extend the structure downwards to include all the $a_k$ and $b_k$ terms of the system.](img/DF2.png){#id .class width=55%}
 
 ### Transposed forms
 
@@ -71,7 +72,7 @@ y[n] =& -\sum_{k=1}^N a_k y[n-k] + -\sum_{k=1}^M b_k x[n-k] \\
     * branching nodes become sum nodes
 
 * Direct-Form I and II **Transposed**
-    * transpose the form 
+    * transpose the form
     * different structures than the originals
 
 ### Direct-Form I Transposed
