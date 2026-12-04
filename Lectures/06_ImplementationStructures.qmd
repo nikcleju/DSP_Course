@@ -1,5 +1,7 @@
 ---
 title: "Chapter VI. Implementation of Digital Systems"
+header-includes:
+  - \usepackage{tikz}
 ---
 
 ## VI.1. Direct-Form structures
@@ -20,32 +22,32 @@ title: "Chapter VI. Implementation of Digital Systems"
 
 ### Direct-Form I
 
-* A LTI system is described by the difference equation
+* A (causal) LTI system is described by the difference equation
 $$\begin{split}
-y[n] =& -\sum_{k=1}^N a_k y[n-k] + -\sum_{k=1}^M b_k x[n-k] \\
+y[n] =& -\sum_{k=1}^N a_k y[n-k] + \sum_{k=0}^M b_k x[n-k] \\
 =& -a_1 y[n-1] - a_2 y[n-2] -... - a_N y[n-N] + \\
 & \;\;\;\; + b_0 x[n] + b_1 x[n-1] + ... + b_M x[n-M]
 \end{split}$$
 
 * **Direct-Form I** structure = directly implementing this equation
 
-* Main disadvantage: too many delay blocks (approx. $2 \times$ filter order)
+* Main disadvantage: too many delay blocks ($M+N$, larger than the filter order, which is $\max(M,N)$)
 
 ### Direct-Form I
 
-![Direct-Form I structure](img/FD1.png){#id .class width=55%}
+![Direct-Form I structure](img/FD1.png){width=55%}
 
 *[image from "Digital Signal Processing", Proakis & Manolakis, 3rd ed.]*
 
 ### Direct-Form I
 
-![Direct-Form I structure. Extend the structure downwards to include all the $a_k$ and $b_k$ terms of the system.](img/DF1.png){#id .class width=55%}
+![Direct-Form I structure. Extend the structure downwards to include all the $a_k$ and $b_k$ terms of the system.](img/DF1.png){width=55%}
 
 
 ### Direct-Form II
 
-* Swap the two halves of a Direct-Form I structure
-    * (convolution is commutative)
+* Swap the two halves of a Direct-Form I structure (convolution is commutative),
+   then merge the parallel delay lines carrying the same internal signal.
 
 * Advantage: number of delay blocks = filter order
 
@@ -55,13 +57,13 @@ y[n] =& -\sum_{k=1}^N a_k y[n-k] + -\sum_{k=1}^M b_k x[n-k] \\
 
 ### Direct-Form II
 
-![Direct-Form II structure](img/FD2.png){#id .class width=55%}
+![Direct-Form II structure](img/FD2.png){width=55%}
 
 *[image from "Digital Signal Processing", Proakis & Manolakis, 3rd ed.]*
 
 ### Direct-Form II
 
-![Direct-Form II structure. Extend the structure downwards to include all the $a_k$ and $b_k$ terms of the system.](img/DF2.png){#id .class width=55%}
+![Direct-Form II structure. Extend the structure downwards to include all the $a_k$ and $b_k$ terms of the system.](img/DF2.png){width=55%}
 
 ### Transposed forms
 
@@ -77,49 +79,203 @@ y[n] =& -\sum_{k=1}^N a_k y[n-k] + -\sum_{k=1}^M b_k x[n-k] \\
 
 ### Direct-Form I Transposed
 
-![Direct-Form I Transposed structure](img/DF1T.png){#id .class width=55%}
+![Direct-Form I Transposed structure](img/DF1T.png){width=55%}
 
 ### Direct-Form II Transposed
 
-![Direct-Form II Transposed structure](img/DF2T.png){#id .class width=55%}
+![Direct-Form II Transposed structure](img/DF2T.png){width=55%}
 
 ### FIR systems
 
-* For FIR systems, $a_i = 0$ so the graphs become simpler
+* For FIR systems, $a_k = 0$ for $k \geq 1$, so the graphs become simpler
 
 * There is a single Direct-Form, and a single Direct-Form Transposed
 
-### Cascade and parallel implementations
+* (You draw it yourself, as an exercise)
+
+
+### Parallel implementations
 
 * If a system function $H(z)$ can be written as a **sum** of smaller parts,
 the system can be implemented in a **parallel structure**
     * implement each smaller part
     * same input, sum the outputs
 
+* A (rational) system function $H(z)$ can always be written as a sum of **partial fractions**,
+    so a parallel implementation is always possible
+
+### Example: parallel implementation
+
+* Consider the second-order system
+$$
+H(z)=\frac{1}{1-0.75z^{-1}+0.125z^{-2}}
+=\frac{1}{(1-0.5z^{-1})\cdot(1-0.25z^{-1})}
+$$
+
+* It has the partial-fraction expansion
+$$
+H(z)=
+\underbrace{\frac{2}{1-0.5z^{-1}}}_{H_1(z)}
++\underbrace{\frac{-1}{1-0.25z^{-1}}}_{H_2(z)}
+$$
+
+* Parallel implementation: apply the same input to both branches and sum their outputs
+
+```{=latex}
+\begin{center}
+\begin{tikzpicture}[>=stealth, thick]
+\node[draw, minimum width=1.5cm, minimum height=0.7cm] (h1) at (0,0.65) {$H_1(z)$};
+\node[draw, minimum width=1.5cm, minimum height=0.7cm] (h2) at (0,-0.65) {$H_2(z)$};
+\node[draw, circle, inner sep=2pt] (sum) at (2.5,0) {$+$};
+\draw (-3,0) node[left] {$x[n]$} -- (-1.7,0);
+\fill (-1.7,0) circle (1.5pt);
+\draw[->] (-1.7,0) |- (h1);
+\draw[->] (-1.7,0) |- (h2);
+\draw[->] (h1) -- node[above] {$u[n]$} (2.5,0.65) -- (sum);
+\draw[->] (h2) -- node[below] {$v[n]$} (2.5,-0.65) -- (sum);
+\draw[->] (sum) -- (4,0) node[right] {$y[n]$};
+\end{tikzpicture}
+\end{center}
+```
+
+### Example: parallel difference equations
+
+$$
+H(z)=
+\underbrace{\frac{2}{1-0.5z^{-1}}}_{H_1(z)}
++\underbrace{\frac{-1}{1-0.25z^{-1}}}_{H_2(z)}
+$$
+
+* Each subsystem has its own difference equation, and we add the outputs to get the overall output:
+$$
+\begin{aligned}
+u[n]&=0.5u[n-1] + 2x[n] \\
+v[n]&=0.25v[n-1] - x[n] \\
+y[n]&=u[n]+v[n]
+\end{aligned}
+$$
+
+### Series (cascade) implementations
+
 * If a system function $H(z)$ can be written as a **product** of smaller parts,
 the system can be implemented in a **cascade structure** (or **series**)
     * implement each smaller part, connect in series
-    * order does not matter
+    * order does not matter (except for rounding errors)
 
-### Cascade and parallel implementations
+* A system function $H(z)$ can always be written as a product of some factors $(z-z_k)$ and $(z-p_k)$ terms,
+    so a series implementation is always possible
 
-* A system function $H(z)$ can always be written as a sum of **partial fractions**
-    * a parallel implementation is always possible
+    $$H(z)=K\frac{\prod_k(z-z_k)}{\prod_\ell(z-p_\ell)}$$
 
-* A system function $H(z)$ can always be written as a product of $\frac{(z-z_k)}{(p-p_k)}$ terms
-    * a series implementation is always possible
+* To avoid complex-number coefficients, any decomposition must group conjugate zeros and conjugate poles together,
+    resulting in polynomials of degree 2. Real-valued poles and zeros can be left alone.
 
-* To avoid complex-number coefficients, must group conjugate zeros and conjugate poles together
-    * resulting in polynomials of degree 2
+### Example: series implementation
+
+* Consider the same second-order system
+$$
+H(z)=\frac{1}{1-0.75z^{-1}+0.125z^{-2}}
+=\frac{1}{(1-0.5z^{-1})\cdot(1-0.25z^{-1})}
+$$
+
+* Split the product into two subsystems of degree 1:
+$$
+H(z)=\underbrace{\frac{1}{1-0.5z^{-1}}}_{H_1(z)}
+\cdot\underbrace{\frac{1}{1-0.25z^{-1}}}_{H_2(z)}
+$$
+
+* Connect the two first-order systems in cascade:
+```{=latex}
+\begin{center}
+\begin{tikzpicture}[>=stealth, thick]
+\node[draw, minimum width=1.5cm, minimum height=0.8cm] (h1) at (0,0) {$H_1(z)$};
+\node[draw, minimum width=1.5cm, minimum height=0.8cm] (h2) at (3.4,0) {$H_2(z)$};
+\draw[->] (-2,0) node[left] {$x[n]$} -- (h1);
+\draw[->] (h1) -- node[above] {$v[n]$} (h2);
+\draw[->] (h2) -- (5.4,0) node[right] {$y[n]$};
+\end{tikzpicture}
+\end{center}
+```
+
+### Example: series difference equations
+
+$$
+H(z)=\underbrace{\frac{1}{1-0.5z^{-1}}}_{H_1(z)}
+\cdot\underbrace{\frac{1}{1-0.25z^{-1}}}_{H_2(z)}
+$$
+
+* Each subsystem has its own difference equation, and we apply them in series to get the overall output
+  (output signal of the first subsystem is the input signal to the second subsystem):
+
+$$
+\begin{aligned}
+v[n]&=0.5v[n-1] + x[n] \\
+y[n]&=0.25y[n-1] + v[n]
+\end{aligned}
+$$
+
 
 ### Second-order sections
 
 * In practice, due to finite-precision calculations, small rounding errors may appear
 in coefficients or signal values
 
-* The **most robust** implementation to these errors is the **series implementation**
-    * using as many terms as possible
-    * but always keeping conjugate zeros and conjugate poles together
+* In general, the most robust implementation to these errors is the **series implementation**, using as many terms as possible
 
-* **Second-order sections** structure = implementation as a series of small systems of degree at most 2
-    * very robust to finite-precision errors
+* **Second-order sections** (SOS) implementation = implementation as a series of small systems of degree 1 or 2
+
+  - conjugate poles and zeros are grouped together in a subsystem of order 2 (a second-order section)
+  - real-valued poles and zeros may remain alone in a subsystem of order 1 (a first-order section)
+
+### Example: SOS factorization
+
+* Consider the fourth-order system
+$$
+H(z)=\frac{1}{1-0.2z^{-1}+0.21z^{-2}-0.02z^{-3}+0.05z^{-4}}
+$$
+$$
+=\frac{1}{(1-0.6z^{-1}+0.25z^{-2})\cdot(1+0.4z^{-1}+0.2z^{-2})}
+$$
+
+* Factor the denominator into two quadratic polynomials:
+$$
+H(z)=
+\underbrace{\frac{1}{1-0.6z^{-1}+0.25z^{-2}}}_{H_1(z)}
+\cdot\underbrace{\frac{1}{1+0.4z^{-1}+0.2z^{-2}}}_{H_2(z)}
+$$
+
+* Implement a cascade of two second-order sections:
+```{=latex}
+\begin{center}
+\begin{tikzpicture}[>=stealth, thick]
+\node[draw, minimum width=1.5cm, minimum height=0.8cm] (h1) at (0,0) {$H_1(z)$};
+\node[draw, minimum width=1.5cm, minimum height=0.8cm] (h2) at (3.4,0) {$H_2(z)$};
+\draw[->] (-2,0) node[left] {$x[n]$} -- (h1);
+\draw[->] (h1) -- node[above] {$v[n]$} (h2);
+\draw[->] (h2) -- (5.4,0) node[right] {$y[n]$};
+\end{tikzpicture}
+\end{center}
+```
+
+### Example: SOS implementation
+
+$$
+H(z)=
+\underbrace{\frac{1}{1-0.6z^{-1}+0.25z^{-2}}}_{H_1(z)}
+\cdot\underbrace{\frac{1}{1+0.4z^{-1}+0.2z^{-2}}}_{H_2(z)}
+$$
+
+* Each section has its own difference equation, and we apply them in series:
+$$
+\begin{aligned}
+v[n]& = 0.6v[n-1]-0.25v[n-2] + x[n]\\
+y[n]& = -0.4y[n-1]-0.2y[n-2] + v[n]
+\end{aligned}
+$$
+
+* Each section can use a Direct-Form II structure
+    * two delays per section, four delays in total (same order as the system, but more robust to finite-precision errors)
+
+* SOS is a particular series implementation in which every section
+  has order at most 2
+
