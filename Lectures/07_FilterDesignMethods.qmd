@@ -1,8 +1,37 @@
 ---
 title: "Chapter VII. Filter Design Methods"
+header-includes:
+  - \usepackage{tikz}
+  - \usetikzlibrary{positioning}
+execute:
+  echo: false
+  cache: true
 ---
 
-## FIR filter design
+```{python}
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy import signal
+
+plt.rcParams.update({"font.size": 13, "axes.grid": True, "grid.alpha": 0.3})
+
+def savefig(fig, name):
+    fig.tight_layout()
+    fig.savefig(f"fig/{name}", transparent=True, bbox_inches="tight", dpi=300)
+    plt.close(fig)
+
+def freq_axis(ax, label=True):
+    ax.set_xlim(0, 1)
+    ax.set_xticks([0, 0.25, 0.5, 0.75, 1])
+    ax.set_xticklabels(["0", r"$\pi/4$", r"$\pi/2$", r"$3\pi/4$", r"$\pi$"])
+    if label:
+        ax.set_xlabel(r"$\omega$ [rad/sample]")
+
+def db(x):
+    return 20 * np.log10(np.maximum(np.abs(x), 1e-12))
+```
+
+## VII.1 Filter specifications
 
 ### Filter specifications
 
@@ -14,7 +43,79 @@ title: "Chapter VII. Filter Design Methods"
   - Stopband attenuation
   - Filter order
 
-- TBD: definitions at whiteboard
+- Specifications are given as a **tolerance scheme**:
+  the magnitude response must stay inside some allowed regions
+
+- The phase is usually not specified:
+  - FIR filters can have exactly linear phase anyway
+  - IIR filters are designed only for the magnitude response
+
+### Tolerance scheme for a low-pass filter
+
+```{python}
+wp, ws = 0.3, 0.45        # band edges, in units of pi
+d1, d2 = 0.08, 0.06       # allowed deviations
+
+h = signal.remez(14, [0, wp / 2, ws / 2, 0.5], [1, 0], weight=[1 / d1, 1 / d2])
+w, H = signal.freqz(h, worN=4096)
+w = w / np.pi
+
+fig, ax = plt.subplots(figsize=(10, 5.2))
+ax.axvspan(0, wp, color="gold", alpha=0.15)
+ax.axvspan(wp, ws, color="deepskyblue", alpha=0.12)
+ax.axvspan(ws, 1, color="limegreen", alpha=0.12)
+ax.hlines([1 + d1, 1 - d1], 0, wp, colors="red", linestyles="--", lw=1.5)
+ax.hlines(d2, ws, 1, colors="red", linestyles="--", lw=1.5)
+ax.plot(w, np.abs(H), color="C2", lw=2.5)
+ax.text(wp / 2, 1.2, "Passband", ha="center", fontsize=15)
+ax.text((wp + ws) / 2, 1.2, "Transition", ha="center", fontsize=15)
+ax.text((ws + 1) / 2, 1.2, "Stopband", ha="center", fontsize=15)
+ax.annotate("", xy=(ws, 0.55), xytext=(wp, 0.55),
+            arrowprops=dict(arrowstyle="<->", lw=1.5))
+ax.text((wp + ws) / 2, 0.58, r"$\Delta\omega$", ha="center", fontsize=15)
+ax.set_xlim(0, 1)
+ax.set_ylim(0, 1.3)
+ax.set_xticks([0, wp, ws, 1])
+ax.set_xticklabels(["0", r"$\omega_p$", r"$\omega_s$", r"$\pi$"], fontsize=15)
+ax.set_yticks([0, d2, 1 - d1, 1, 1 + d1])
+ax.set_yticklabels(["0", r"$\delta_2$", r"$1-\delta_1$", "1", r"$1+\delta_1$"], fontsize=15)
+ax.set_ylabel(r"$|H(\omega)|$")
+ax.grid(False)
+savefig(fig, "07_Specs.png")
+```
+
+![](fig/07_Specs.png){height=75% max-width=1000px}
+
+### Filter specifications
+
+- Passband $[0, \omega_p]$: $\quad 1 - \delta_1 \leq |H(\omega)| \leq 1 + \delta_1$
+
+- Stopband $[\omega_s, \pi]$: $\quad |H(\omega)| \leq \delta_2$
+
+- Transition band $[\omega_p, \omega_s]$: no requirement; its width is $\Delta \omega = \omega_s - \omega_p$
+
+- Often expressed in decibels (dB):
+
+  - passband ripple: $A_p = -20 \log_{10}(1 - \delta_1)$ (the largest attenuation in the passband)
+  - stopband attenuation: $A_s = -20 \log_{10}(\delta_2)$
+  - Example: $\delta_2 = 0.01 \Leftrightarrow A_s = 40$ dB
+
+- Tighter specs (smaller $\delta_1$, $\delta_2$, narrower $\Delta \omega$) $\Rightarrow$ higher filter order
+
+### Overview of design methods
+
+- **FIR filters**:
+  - Window method
+  - Frequency sampling method
+  - Optimal (equiripple) design (Parks-McClellan)
+
+- **IIR filters**:
+  - Direct design in the Z plane: pole and zero placement (see Chapter V)
+  - Indirect design: start from an **analog filter** $H_a(s)$ and convert it to $H(z)$:
+    - Impulse invariance method
+    - Bilinear transform
+
+## VII.2 FIR filter design
 
 ### Linear-phase FIR filter design using the window method
 
@@ -31,10 +132,22 @@ title: "Chapter VII. Filter Design Methods"
     - Example: for a low-pass filter, ideal = rectangle
     - Note: also consider the negative frequency (left-side)
 
-  - Use the inverse IDFT to compute the ideal $h_d[n]$
+  - Use the inverse DTFT to compute the ideal $h_d[n]$
+    $$h_d[n] = \frac{1}{2\pi} \int_{-\pi}^{\pi} H_d(\omega) e^{j \omega n} d\omega$$
     - In general the obtained $h_d[n]$ is infinitely long and bilateral
-    - For a low-pass filter:
-      $$h_i[n]=\frac{\sin(\omega_c n)}{\pi n}$$
+
+### Ideal impulse responses
+
+- Ideal low-pass filter, cutoff $\omega_c$:
+  $$h_d[n] = \frac{1}{2\pi} \int_{-\omega_c}^{\omega_c} e^{j \omega n} d\omega = \frac{\sin(\omega_c n)}{\pi n}, \quad h_d[0] = \frac{\omega_c}{\pi}$$
+
+- Other ideal filters are obtained from the low-pass one:
+
+  - High-pass:
+    $$h_d[n] = \delta[n] - \frac{\sin(\omega_c n)}{\pi n}$$
+  - Band-pass between $\omega_1$ and $\omega_2$ (difference of two low-pass):
+    $$h_d[n] = \frac{\sin(\omega_2 n)}{\pi n} - \frac{\sin(\omega_1 n)}{\pi n}$$
+  - Band-stop: $\delta[n]$ minus the band-pass
 
 ### FIR filter design using the window method
 
@@ -43,18 +156,18 @@ title: "Chapter VII. Filter Design Methods"
   - Truncate the impulse response $h_d[n]$, by multiplying with a
     finite-length window function $w[n]$
 
-    The window must be bilateral and symmetrical.
+    The window must be bilateral and symmetrical, $n = -\frac{M}{2}, \dots, \frac{M}{2}$.
 
-    The window length depends on the desired order.
+    The window length depends on the desired order $M$.
 
-    $$h_{zp}[n] = h[i] \cdot w[n]$$
+    $$h_{zp}[n] = h_d[n] \cdot w[n]$$
 
 - All the consideration related to windowing of a signal apply (see lectures on DFT):
 
   - Windowing changes signal, every Dirac gets fatter ("spectral leakage"):
     - central lobe
     - secondary lobes
-  - Different windows (recatangular, Hamming, Kaiser, etc) = different tradeoff between
+  - Different windows (rectangular, Hamming, Kaiser, etc) = different tradeoff between
     central lobe width and secondary lobes height
 
 ### FIR filter design using the window method
@@ -66,9 +179,53 @@ title: "Chapter VII. Filter Design Methods"
 - **Causal**: To make the filter causal, delay $h[n]$ such that it starts at 0:
 
   - This implies a linear phase $\angle H(\omega) = -\frac{M}{2} \omega$
-    $$h[n] = h_{zf}[n-M/2]$$
-    $$h[n] = 0 \textrm{ for } n \leq 0$$
+    $$h[n] = h_{zp}[n-M/2]$$
+    $$h[n] = 0 \textrm{ for } n < 0 \textrm{ and } n > M$$
 
+### The window method, visually
+
+```{python}
+wc = 0.3 * np.pi
+M = 20
+n = np.arange(-30, 31)
+hd = np.where(n == 0, wc / np.pi, np.sin(wc * n) / (np.pi * np.where(n == 0, 1, n)))
+win = np.where(np.abs(n) <= M // 2, np.hamming(M + 1)[np.clip(n + M // 2, 0, M)], 0)
+hzp = hd * win
+
+fig, axes = plt.subplots(2, 2, figsize=(12, 6.5))
+ax = axes[0, 0]
+wf = np.linspace(-1, 1, 2001)
+ax.plot(wf, (np.abs(wf) <= wc / np.pi).astype(float), lw=2.5)
+ax.set_xticks([-1, -0.3, 0, 0.3, 1])
+ax.set_xticklabels([r"$-\pi$", r"$-\omega_c$", "0", r"$\omega_c$", r"$\pi$"])
+ax.set_ylim(-0.1, 1.2)
+ax.set_title(r"1. Ideal response $H_d(\omega)$ (zero phase)")
+
+ax = axes[0, 1]
+ax.stem(n, hd, basefmt=" ", use_line_collection=True)
+ax.set_title(r"Ideal $h_d[n]$: infinite, bilateral")
+ax.set_xlabel("n")
+
+ax = axes[1, 0]
+ax.stem(n, hzp, basefmt=" ", use_line_collection=True)
+ax.plot(n, win * hd.max(), "r--", lw=1.5, label="window (scaled)")
+ax.set_title(r"2. Truncate: $h_{zp}[n] = h_d[n] \cdot w[n]$")
+ax.set_xlabel("n")
+ax.legend(loc="upper right", fontsize=11)
+
+ax = axes[1, 1]
+nc = np.arange(-10, 41)
+hc = np.zeros(len(nc))
+hc[(nc >= 0) & (nc <= M)] = hzp[np.abs(n) <= M // 2]
+ax.stem(nc, hc, basefmt=" ", use_line_collection=True)
+ax.set_title(r"3. Delay by $M/2$: causal $h[n]$, $n = 0 \dots M$")
+ax.set_xlabel("n")
+for a in axes.flat[1:]:
+    a.set_ylim(-0.1, 0.35)
+savefig(fig, "07_WindowSteps.png")
+```
+
+![](fig/07_WindowSteps.png){height=78% max-width=1000px}
 
 ### FIR filter design using the window method
 
@@ -80,6 +237,8 @@ title: "Chapter VII. Filter Design Methods"
     $$H(\omega) = \sum_{n=-\infty}^{\infty} h[n] e^{-j \omega n}$$
   - Check $H(\omega)$ against specs, adjust and iterate the design process if needed
 
+### FIR filter design using the window method
+
 - The only parameters available for this method:
 
   - the length of the window
@@ -90,9 +249,208 @@ title: "Chapter VII. Filter Design Methods"
   - cutoff frequency $\omega_c$
   - filter order (length)
 
+### The effect of truncation
+
+- Multiplication in time = convolution in frequency:
+  $$h[n] = h_d[n] \cdot w[n] \quad \Rightarrow \quad H(\omega) = \frac{1}{2\pi} H_d(\omega) \circledast W(\omega)$$
+
+  - the ideal rectangle gets "smeared" by the spectrum $W(\omega)$ of the window
+  - central lobe of $W(\omega)$ $\rightarrow$ the transition band
+  - secondary lobes of $W(\omega)$ $\rightarrow$ the ripples in passband and stopband
+
+- **Gibbs phenomenon**: with a rectangular window, the ripples next to $\omega_c$ do not get smaller
+  when the length increases
+
+  - they only become narrower and move closer to $\omega_c$
+  - the largest ripple stays at $\approx 9\%$ of the jump ($\approx -21$ dB stopband attenuation)
+  - the only way to reduce them: use a smoother window
+
+### Gibbs phenomenon
+
+![Truncating the ideal low-pass filter with a rectangular window of increasing length](img/Gibbs.png){height=78%}
+
+### Common windows
+
+- Written for $n = 0, 1, \dots, M$ (i.e. already shifted, centered at $M/2$):
+
+  - Rectangular: $$w[n] = 1$$
+  - Hann: $$w[n] = 0.5 - 0.5 \cos\left(\frac{2\pi n}{M}\right)$$
+  - Hamming: $$w[n] = 0.54 - 0.46 \cos\left(\frac{2\pi n}{M}\right)$$
+  - Blackman: $$w[n] = 0.42 - 0.5 \cos\left(\frac{2\pi n}{M}\right) + 0.08 \cos\left(\frac{4\pi n}{M}\right)$$
+
+- Smooth edges $\rightarrow$ lower secondary lobes, but wider central lobe
+
+### Common windows: time and frequency
+
+```{python}
+M = 30
+wins = {
+    "Rectangular": np.ones(M + 1),
+    "Hann": signal.get_window("hann", M + 1, fftbins=False),
+    "Hamming": signal.get_window("hamming", M + 1, fftbins=False),
+    "Blackman": signal.get_window("blackman", M + 1, fftbins=False),
+}
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 5))
+for name, wv in wins.items():
+    ax1.plot(np.arange(M + 1), wv, "o-", ms=3, label=name)
+    ww, W = signal.freqz(wv, worN=8192)
+    ax2.plot(ww / np.pi, db(W / np.abs(W).max()), label=name)
+ax1.set_title(r"Windows $w[n]$, $M = 30$")
+ax1.set_xlabel("n")
+ax1.legend(fontsize=11)
+ax2.set_title(r"Spectrum $|W(\omega)|$ [dB]")
+freq_axis(ax2)
+ax2.set_xlim(0, 0.5)
+ax2.set_xticks([0, 0.125, 0.25, 0.375, 0.5])
+ax2.set_xticklabels(["0", r"$\pi/8$", r"$\pi/4$", r"$3\pi/8$", r"$\pi/2$"])
+ax2.set_ylim(-110, 5)
+ax2.legend(fontsize=11)
+savefig(fig, "07_Windows.png")
+```
+
+![](fig/07_Windows.png){width=100% max-width=1000px}
+
+- Rectangular: narrowest central lobe, highest secondary lobes
+- Blackman: lowest secondary lobes, widest central lobe
+
+### Comparison of windows
+
+| Window      | Secondary lobes | Min. stopband att. | Transition $\Delta \omega$ |
+|-------------|:---------------:|:-------------------------:|:--------------------------------:|
+| Rectangular | $-13$ dB        | $21$ dB                   | $\approx 1.8 \pi / M$            |
+| Hann        | $-31$ dB        | $44$ dB                   | $\approx 6.2 \pi / M$            |
+| Hamming     | $-41$ dB        | $53$ dB                   | $\approx 6.6 \pi / M$            |
+| Blackman    | $-57$ dB        | $74$ dB                   | $\approx 11 \pi / M$             |
+
+- The stopband attenuation depends **only on the window type**, not on $M$
+
+- The order $M$ sets only the **transition width**
+
+### Design procedure with windows
+
+- Design procedure from specs:
+
+  1. Take the cutoff in the middle of the transition band: $\omega_c = \frac{\omega_p + \omega_s}{2}$
+  2. Choose a window type with enough stopband attenuation $A_s$
+  3. Choose the order $M$ to obtain the required $\Delta \omega$
+  4. Compute $h[n]$, check $H(\omega)$, iterate if needed
+
+- Example: $A_s = 50$ dB, $\Delta\omega = 0.1\pi$ $\rightarrow$ Hamming window (53 dB),
+  $M \geq \frac{6.6 \pi}{0.1 \pi} = 66$
+
+### Windows: effect on the filter
+
+```{python}
+M = 40
+fig, ax = plt.subplots(figsize=(11, 5.5))
+for name in ["boxcar", "hann", "hamming", "blackman"]:
+    hw = signal.firwin(M + 1, 0.4, window=name)
+    ww, H = signal.freqz(hw, worN=8192)
+    label = "Rectangular" if name == "boxcar" else name.capitalize()
+    ax.plot(ww / np.pi, db(H), label=label)
+freq_axis(ax)
+ax.set_ylim(-110, 8)
+ax.set_ylabel(r"$|H(\omega)|$ [dB]")
+ax.set_title(r"Low-pass filters, order $M = 40$, $\omega_c = 0.4\pi$")
+ax.legend(loc="upper right")
+savefig(fig, "07_WindowFilters.png")
+```
+
+![](fig/07_WindowFilters.png){height=72% max-width=1000px}
+
+- Same order: better attenuation $\leftrightarrow$ wider transition band
+
+### Kaiser window
+
+- A window with an adjustable shape parameter $\beta$:
+  $$w[n] = \frac{I_0\left(\beta \sqrt{1 - \left(\frac{n - M/2}{M/2}\right)^2}\right)}{I_0(\beta)}, \quad n = 0, \dots, M$$
+  - $I_0(\cdot)$ = modified Bessel function; $\beta = 0$ = rectangular, larger $\beta$ = smoother
+
+- Empirical design formulas (Kaiser), with $A = -20 \log_{10} \delta$, where $\delta = \min(\delta_1, \delta_2)$:
+  $$\beta = \begin{cases}
+  0.1102 (A - 8.7), & A > 50 \\
+  0.5842 (A - 21)^{0.4} + 0.07886 (A - 21), & 21 \leq A \leq 50 \\
+  0, & A < 21
+  \end{cases}$$
+  $$M = \frac{A - 8}{2.285 \, \Delta \omega} \quad \textrm{(no trial and error)}$$
+
 ### Example
 
-- Use the window method to design a low-pass FIR of order 5, with cutoff frequency $\omega$
+- Use the window method to design a low-pass FIR of order $M = 4$, with cutoff frequency $\omega_c = \frac{\pi}{4}$.
+  Use a rectangular window, then a Hamming window.
+
+- Step 1: ideal impulse response
+  $$h_d[n] = \frac{\sin(\frac{\pi}{4} n)}{\pi n}$$
+  $$h_d[0] = \frac{\omega_c}{\pi} = 0.25, \quad h_d[\pm 1] = \frac{\sin(\pi/4)}{\pi} = 0.2251$$
+  $$h_d[\pm 2] = \frac{\sin(\pi/2)}{2\pi} = 0.1592$$
+
+### Example (continued)
+
+- Step 2: truncate to $n = -2, \dots, 2$ and delay by $M/2 = 2$:
+
+  - Rectangular window:
+    $$h[n] = [0.1592, \; 0.2251, \; \underset{\uparrow}{0.25}, \; 0.2251, \; 0.1592]$$
+    (the arrow marks the center $n = 2$)
+
+- Scaling for $H(0) = \sum_n h[n] = 1$: divide by $\sum_n h[n] = 1.0185$
+  $$h[n] = [0.1563, \; 0.2210, \; 0.2455, \; 0.2210, \; 0.1563]$$
+
+### Example (continued)
+
+- Hamming window, $M = 4$: $w[n] = [0.08, \; 0.54, \; 1, \; 0.54, \; 0.08]$
+  $$h_d[n] \cdot w[n] = [0.0127, \; 0.1215, \; 0.25, \; 0.1215, \; 0.0127]$$
+  scaled by $1/0.5186$:
+  $$h[n] = [0.0246, \; 0.2344, \; 0.4821, \; 0.2344, \; 0.0246]$$
+
+- The filter is:
+  $$H(z) = h[0] + h[1] z^{-1} + h[2] z^{-2} + h[3] z^{-3} + h[4] z^{-4}$$
+  with linear phase $\angle H(\omega) = -2 \omega$ (delay of 2 samples)
+
+### Example: result
+
+```{python}
+def window_lp(M, wc, wv):
+    n = np.arange(M + 1) - M / 2
+    hd = np.where(n == 0, wc / np.pi, np.sin(wc * n) / (np.pi * np.where(n == 0, 1, n)))
+    hh = hd * wv
+    return hh / hh.sum()
+
+fig, ax = plt.subplots(figsize=(11, 5.5))
+wf = np.linspace(0, 1, 2001)
+ax.plot(wf, (wf <= 0.25).astype(float), "k:", lw=1.5, label="Ideal")
+for M, wname, style in [(4, "boxcar", "-"), (4, "hamming", "-"), (20, "hamming", "--")]:
+    wv = signal.get_window(wname, M + 1, fftbins=False)
+    ww, H = signal.freqz(window_lp(M, np.pi / 4, wv), worN=4096)
+    label = ("Rectangular" if wname == "boxcar" else "Hamming") + f", M = {M}"
+    ax.plot(ww / np.pi, np.abs(H), style, lw=2, label=label)
+freq_axis(ax)
+ax.set_ylabel(r"$|H(\omega)|$")
+ax.legend()
+savefig(fig, "07_WindowExample.png")
+```
+
+![](fig/07_WindowExample.png){height=72% max-width=1000px}
+
+- $M = 4$ is far too small for a good filter; real designs use tens of coefficients
+- For such a small $M$, Hamming gives an even wider transition band than the rectangular window
+
+### Window method in Matlab
+
+- `fir1()` implements the window method:
+
+```matlab
+h = fir1(M, wc/pi);              % low-pass, Hamming
+h = fir1(M, wc/pi, 'high');      % high-pass
+h = fir1(M, [w1 w2]/pi);         % band-pass
+h = fir1(M, wc/pi, kaiser(M+1, beta)); % Kaiser
+% Kaiser formulas for M and beta:
+[M, Wn, beta, ftype] = kaiserord(...);
+```
+
+- Frequencies are normalized to $\pi$ (i.e. $1 \Leftrightarrow \omega = \pi$)
+- The coefficients are scaled automatically for unit gain in the passband
+- Note: a high-pass or band-stop filter needs an **even** order $M$
+  - for odd $M$, the linear-phase FIR always has $H(\pi) = 0$ (see Chapter V)
 
 ### FIR filter design using frequency sampling
 
@@ -103,9 +461,11 @@ title: "Chapter VII. Filter Design Methods"
 
 - Start from the DFT formula:
 
-  $$H[k] = \sum_{n=0}^{M} h[n] e^{-j 2 \pi \frac{k}{M} n}$$
+  $$H[k] = \sum_{n=0}^{M-1} h[n] e^{-j 2 \pi \frac{k}{M} n}$$
 
 - Let the desired filter order be M-1, i.e. we want a filter having $h[n]$ with M coefficients
+
+- $H[k]$ are samples of $H(\omega)$ at the frequencies $\omega_k = \frac{2 \pi}{M} k$
 
 ### FIR filter design using frequency sampling
 
@@ -116,7 +476,7 @@ title: "Chapter VII. Filter Design Methods"
 
 - Expanding the DFT, we have:
 
-  $$H[k]= \sum_{n=0}^{M} h[n] e^{-j 2 \pi \frac{k}{M} n} = H_d[k]$$
+  $$H[k]= \sum_{n=0}^{M-1} h[n] e^{-j 2 \pi \frac{k}{M} n} = H_d[k]$$
 
 - Viewed with respect to $h[n]$, this is a system of equations with:
   - M unknowns $h[n]$
@@ -126,4 +486,619 @@ title: "Chapter VII. Filter Design Methods"
 
 ### FIR filter design using frequency sampling
 
-- Discussion: TBD
+- Linear phase: impose also the phase of the samples, not just the magnitude
+  $$H_d[k] = |H_d[k]| \cdot e^{-j \frac{2\pi}{M} k \frac{M-1}{2}}$$
+
+  - and $H_d[M-k] = H_d^*[k]$, so that $h[n]$ is real
+
+- What happens between the samples?
+
+  - $H(\omega)$ passes **exactly** through the imposed values $H_d[k]$
+  - Between the samples, $H(\omega)$ is interpolated, with no control from our side $\rightarrow$ ripples
+  - An abrupt jump $1 \rightarrow 0$ gives large ripples (similar to the rectangular window)
+
+- Improvement: add one or more **transition samples** with intermediate values (e.g. $0.4$)
+
+  - smoother transition $\rightarrow$ much better stopband attenuation, wider transition band
+
+### Frequency sampling: example
+
+```{python}
+def freq_sampling(N, mags):
+    k = np.arange(N)
+    A = np.zeros(N)
+    A[:len(mags)] = mags
+    A[N - len(mags) + 1:] = mags[1:][::-1]            # symmetry for real h[n]
+    phase = -np.pi * k * (N - 1) / N
+    phase[k > N // 2] = -phase[N - k[k > N // 2]]      # conjugate symmetry
+    return np.real(np.fft.ifft(A * np.exp(1j * phase)))
+
+N = 33
+k_pass = 6                                             # samples k = 0..5 are 1
+mA = np.ones(k_pass)
+mB = np.concatenate([np.ones(k_pass), [0.4]])
+hA, hB = freq_sampling(N, mA), freq_sampling(N, mB)
+wA, HA = signal.freqz(hA, worN=4096)
+wB, HB = signal.freqz(hB, worN=4096)
+wk = 2 * np.arange(N // 2 + 1) / N
+sampA = np.zeros(len(wk)); sampA[:k_pass] = 1
+sampB = sampA.copy(); sampB[k_pass] = 0.4
+
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 5))
+ax1.plot(wA / np.pi, np.abs(HA), lw=2, label="obtained $|H(\\omega)|$")
+ax1.plot(wk, sampA, "o", color="C3", ms=7, label="imposed $|H_d[k]|$")
+ax1.set_title(f"Samples only 1 or 0, $M = {N}$")
+freq_axis(ax1)
+ax1.legend(fontsize=11)
+ax2.plot(wA / np.pi, db(HA), lw=2, label="no transition sample")
+ax2.plot(wB / np.pi, db(HB), lw=2, label="one transition sample = 0.4")
+ax2.plot(wk, db(sampB + 1e-6), "o", color="C3", ms=5)
+ax2.set_title(r"$|H(\omega)|$ [dB]")
+ax2.set_ylim(-80, 5)
+freq_axis(ax2)
+ax2.legend(fontsize=11, loc="upper right")
+savefig(fig, "07_FreqSampling.png")
+```
+
+![](fig/07_FreqSampling.png){width=100% max-width=1000px}
+
+- Exact at the sampled frequencies, ripples in between
+- One transition sample: stopband from $\approx -16$ dB to $\approx -40$ dB
+
+### FIR filter design using frequency sampling
+
+- Discussion:
+
+  - (+) Very easy to design arbitrary responses (any $|H_d(\omega)|$ shape, not only low-pass)
+  - (+) Computation is just one IDFT: for uniformly spaced frequencies the system matrix
+    is the DFT matrix, so $h[n] = \textrm{IDFT}\{H_d[k]\}$
+  - (-) Control only at the sampled frequencies, not in between
+  - (-) Transition samples need to be chosen by hand (or by optimization)
+
+- Samples need not be uniformly spaced:
+  - then we must solve the general linear system, not an IDFT
+
+### Optimal (equiripple) FIR design
+
+- Windows and frequency sampling do not guarantee the **smallest order** for given specs
+
+- **Optimal design**: minimize the maximum (weighted) error between $H(\omega)$ and $H_d(\omega)$
+  $$\min_{h[n]} \; \max_{\omega \in \textrm{bands}} \; W(\omega) \, \left| H(\omega) - H_d(\omega) \right|$$
+
+  - solved iteratively with the Parks-McClellan algorithm (Remez exchange)
+  - the result has **equal ripples** in the passband and in the stopband
+  - lowest order for given $\delta_1$, $\delta_2$, $\Delta\omega$
+  - the filter in the tolerance scheme figure was designed this way
+
+- Matlab: `firpm()`, `firpmord()` (see Lab 12)
+
+## VII.3 IIR filter design
+
+### IIR filter design from analog filters
+
+- Analog filter design is a mature field:
+  - well-known filter families with closed-form formulas and tables
+  - Butterworth, Chebyshev, Elliptic etc.
+
+- Idea: reuse them for digital filters (**indirect design**)
+
+```{=latex}
+\begin{center}
+\begin{tikzpicture}[>=stealth, thick, node distance=0.9cm,
+  box/.style={draw, rounded corners, align=center, minimum height=1.1cm, font=\footnotesize}]
+\node[box, fill=yellow!15] (ds) {Digital specs\\$\omega_p, \omega_s, \delta_1, \delta_2$};
+\node[box, right=of ds] (as) {Analog specs\\$\Omega_p, \Omega_s, \delta_1, \delta_2$};
+\node[box, right=of as] (ha) {Analog filter\\$H_a(s)$};
+\node[box, right=of ha, fill=green!15] (hz) {Digital filter\\$H(z)$};
+\draw[->] (ds) -- node[above, font=\scriptsize] {1} (as);
+\draw[->] (as) -- node[above, font=\scriptsize] {2} (ha);
+\draw[->] (ha) -- node[above, font=\scriptsize] {3} (hz);
+\end{tikzpicture}
+\end{center}
+```
+
+  1. Map the digital frequencies to analog frequencies
+  2. Design an analog filter $H_a(s)$ with these specs
+  3. Transform $H_a(s)$ into $H(z)$
+
+### Requirements for the transformation
+
+- The transformation $H_a(s) \rightarrow H(z)$ should:
+
+  - convert a rational $H_a(s)$ into a rational $H(z)$
+    - so that the result is implementable with a difference equation
+  - preserve stability:
+    - analog stable = poles in the left half-plane, $\textrm{Re}(s) < 0$
+    - digital stable = poles inside the unit circle, $|z| < 1$
+    - $\Rightarrow$ the left half-plane must map inside the unit circle
+  - preserve the frequency response:
+    - analog frequency response = on the imaginary axis $s = j \Omega$
+    - digital frequency response = on the unit circle $z = e^{j\omega}$
+    - $\Rightarrow$ the axis $j\Omega$ must map onto the unit circle
+
+- Two methods: **impulse invariance** and the **bilinear transform**
+
+### Analog prototype filters
+
+- Butterworth:
+  $$|H_a(\Omega)|^2 = \frac{1}{1 + \left(\frac{\Omega}{\Omega_c}\right)^{2N}}$$
+  - maximally flat, monotonic, no ripples
+  - poles equally spaced on a circle of radius $\Omega_c$, in the left half-plane
+
+- Chebyshev type I: ripples in the passband, monotonic stopband, steeper transition
+
+- Chebyshev type II: monotonic passband, ripples in the stopband
+
+- Elliptic (Cauer): ripples in both bands, steepest transition
+
+  - smallest order for given specs, but most nonlinear phase
+
+### Analog prototype filters
+
+```{python}
+N = 4
+Wg = np.linspace(0, 3, 2000)
+protos = {
+    "Butterworth": signal.butter(N, 1, analog=True),
+    "Chebyshev I (2 dB ripple)": signal.cheby1(N, 2, 1, analog=True),
+    "Chebyshev II (25 dB attenuation)": signal.cheby2(N, 25, 1.4, analog=True),
+    "Elliptic (2 dB, 25 dB)": signal.ellip(N, 2, 25, 1, analog=True),
+}
+fig, axes = plt.subplots(2, 2, figsize=(12, 6.5), sharex=True, sharey=True)
+for ax, (name, (b, a)) in zip(axes.flat, protos.items()):
+    _, Ha = signal.freqs(b, a, worN=Wg)
+    ax.plot(Wg, np.abs(Ha), lw=2.5)
+    ax.set_title(name)
+    ax.set_ylim(0, 1.1)
+for ax in axes[1]:
+    ax.set_xlabel(r"$\Omega$ [rad/s]")
+for ax in axes[:, 0]:
+    ax.set_ylabel(r"$|H_a(\Omega)|$")
+fig.suptitle(r"Analog low-pass prototypes, order $N = 4$")
+savefig(fig, "07_AnalogPrototypes.png")
+```
+
+![](fig/07_AnalogPrototypes.png){height=80% max-width=1000px}
+
+### Impulse invariance method
+
+- Idea: the digital impulse response = samples of the analog impulse response
+  $$h[n] = T \cdot h_a(n T)$$
+
+  - $T$ = sampling period
+  - the factor $T$ keeps the gain of the digital filter similar to the analog one
+
+- Derivation: decompose $H_a(s)$ in partial fractions (simple poles $p_k$):
+  $$H_a(s) = \sum_{k=1}^{N} \frac{A_k}{s - p_k} \quad \Rightarrow \quad h_a(t) = \sum_{k=1}^{N} A_k e^{p_k t} u(t)$$
+
+- Sample at $t = nT$:
+  $$h[n] = T \sum_{k=1}^{N} A_k \left(e^{p_k T}\right)^n u[n]
+  \quad \Rightarrow \quad H(z) = \sum_{k=1}^{N} \frac{T A_k}{1 - e^{p_k T} z^{-1}}$$
+
+### Impulse invariance method
+
+- Rule: every term of the partial-fraction decomposition is replaced as follows:
+  $$\frac{A_k}{s - p_k} \quad \rightarrow \quad \frac{T A_k}{1 - e^{p_k T} z^{-1}}$$
+
+- Procedure:
+
+  1. Decompose $H_a(s)$ in partial fractions
+  2. Replace every term according to the rule
+  3. (optional) Bring everything to a common denominator $\rightarrow H(z) = \frac{B(z)}{A(z)}$
+
+- A pole $p_k$ in $s$ becomes a pole $e^{p_k T}$ in $z$
+  - the zeros do **not** map this way, they result from the common denominator
+
+### Mapping of the s-plane to the z-plane
+
+- The poles are mapped through $z = e^{sT}$. With $s = \sigma + j \Omega$:
+  $$z = e^{\sigma T} e^{j \Omega T} \quad \Rightarrow \quad |z| = e^{\sigma T}, \quad \angle z = \Omega T$$
+
+  - $\sigma < 0$ $\rightarrow$ $|z| < 1$: stable analog poles become stable digital poles
+  - $\sigma = 0$ $\rightarrow$ $|z| = 1$: the $j\Omega$ axis maps onto the unit circle
+  - linear relation between frequencies: $\omega = \Omega T$
+
+- But the mapping is **not one-to-one**:
+  - $\Omega$ and $\Omega + \frac{2\pi}{T}$ give the same $z$
+  - every horizontal strip of height $\frac{2\pi}{T}$ maps onto the whole z-plane
+
+### Mapping of the s-plane to the z-plane
+
+```{python}
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5.5))
+colors = ["C0", "C1", "C2"]
+for i, kk in enumerate([-1, 0, 1]):
+    lo, hi = (2 * kk - 1), (2 * kk + 1)
+    ax1.fill_between([-2.5, 0], lo, hi, color=colors[i], alpha=0.25)
+    ax1.plot([0, 0], [lo, hi], color=colors[i], lw=4)
+    ax1.axhline(lo, color="gray", lw=0.8, ls="--")
+ax1.axhline(3, color="gray", lw=0.8, ls="--")
+pole = (-0.5, 0.5)
+for i, kk in enumerate([-1, 0, 1]):
+    ax1.plot(pole[0], pole[1] + 2 * kk, "kx", ms=12, mew=2.5)
+ax1.set_xlim(-2.5, 1.5)
+ax1.set_ylim(-3.3, 3.3)
+ax1.set_yticks([-3, -1, 1, 3])
+ax1.set_yticklabels([r"$-3\pi/T$", r"$-\pi/T$", r"$\pi/T$", r"$3\pi/T$"])
+ax1.set_xticks([0])
+ax1.axvline(0, color="k", lw=0.8)
+ax1.set_xlabel(r"$\sigma$")
+ax1.set_ylabel(r"$j\Omega$")
+ax1.set_title("s-plane")
+
+th = np.linspace(0, 2 * np.pi, 400)
+ax2.fill(np.cos(th), np.sin(th), color="gray", alpha=0.2)
+ax2.plot(np.cos(th), np.sin(th), color="k", lw=2)
+zp = np.exp(pole[0] + 1j * np.pi * pole[1])
+ax2.plot(zp.real, zp.imag, "kx", ms=12, mew=2.5)
+ax2.annotate("all 3 poles\nmap here", xy=(zp.real, zp.imag), xytext=(0.6, 1.15),
+             fontsize=12, arrowprops=dict(arrowstyle="->"))
+ax2.axhline(0, color="k", lw=0.8)
+ax2.axvline(0, color="k", lw=0.8)
+ax2.set_xlim(-1.5, 1.5)
+ax2.set_ylim(-1.5, 1.5)
+ax2.set_aspect("equal")
+ax2.set_xlabel("Re(z)")
+ax2.set_ylabel("Im(z)")
+ax2.set_title(r"z-plane, $z = e^{sT}$")
+savefig(fig, "07_ImpinvarMapping.png")
+```
+
+![](fig/07_ImpinvarMapping.png){height=65% max-width=1000px}
+
+- Each colored strip of the left half-plane maps onto the whole interior of the unit circle
+
+### Aliasing in the impulse invariance method
+
+- Sampling $h_a(t)$ makes the spectrum periodic (see Chapter I, Sampling):
+  $$H(\omega) = \sum_{k=-\infty}^{\infty} H_a\left(\frac{\omega - 2\pi k}{T}\right)$$
+
+- The analog filters are not band-limited $\Rightarrow$ **aliasing**
+
+  - the spectrum replicas overlap and distort the response, mostly close to $\omega = \pi$
+
+- Consequences:
+
+  - OK only for filters with small response at high frequencies: **low-pass** and **band-pass**
+  - **not suitable** for high-pass and band-stop filters
+  - aliasing is smaller if the analog filter decays faster (higher order)
+
+### Aliasing in the impulse invariance method
+
+```{python}
+def impinvar(b, a, T):
+    r, p, _ = signal.residue(b, a)
+    bz, az = signal.invresz(T * r, np.exp(p * T), [])
+    return np.real(bz), np.real(az)
+
+T = 1.0
+wc = 0.5 * np.pi
+fig, axes = plt.subplots(1, 2, figsize=(13, 5), sharey=True)
+for ax, N in zip(axes, [2, 6]):
+    b, a = signal.butter(N, wc / T, analog=True)
+    bz, az = impinvar(b, a, T)
+    ww, H = signal.freqz(bz, az, worN=4096)
+    _, Ha = signal.freqs(b, a, worN=ww / T)
+    ax.plot(ww / np.pi, db(Ha), "k--", lw=2, label=r"analog $H_a(\omega/T)$")
+    ax.plot(ww / np.pi, db(H), lw=2.5, label="impulse invariance")
+    ax.set_title(rf"Butterworth, $N = {N}$, $\omega_c = \pi/2$")
+    freq_axis(ax)
+    ax.legend(fontsize=11, loc="lower left")
+axes[0].set_ylabel(r"$|H(\omega)|$ [dB]")
+axes[0].set_ylim(-60, 5)
+savefig(fig, "07_ImpinvarAliasing.png")
+```
+
+![](fig/07_ImpinvarAliasing.png){width=100% max-width=1000px}
+
+- The replicas add up: the response differs from the analog one near $\omega = \pi$, and even at $\omega = 0$
+- Higher order $\rightarrow$ faster decay $\rightarrow$ less aliasing
+
+### Impulse invariance: example
+
+- Convert to digital, with impulse invariance, the analog filter
+  $$H_a(s) = \frac{1}{(s+1)(s+2)}$$
+
+- Partial fractions:
+  $$H_a(s) = \frac{1}{s+1} - \frac{1}{s+2} \quad (p_1 = -1, \; p_2 = -2)$$
+
+- Apply the rule:
+  $$H(z) = \frac{T}{1 - e^{-T} z^{-1}} - \frac{T}{1 - e^{-2T} z^{-1}}
+  = \frac{T (e^{-T} - e^{-2T}) z^{-1}}{(1 - e^{-T} z^{-1})(1 - e^{-2T} z^{-1})}$$
+
+### Impulse invariance: example (continued)
+
+- For $T = 0.1$:
+  $$H(z) = \frac{0.0086 z^{-1}}{1 - 1.7236 z^{-1} + 0.7408 z^{-2}}$$
+
+  - note the new zero at $z = 0$, which has no analog counterpart
+
+- Matlab: `[bz, az] = impinvar([1], [1 3 2], 10)` (sampling frequency $F_s = 1/T = 10$)
+
+### Bilinear transform
+
+- Bilinear transform = replace $s$ by an algebraic function of $z$:
+  $$s = \frac{2}{T} \cdot \frac{1 - z^{-1}}{1 + z^{-1}}
+  \qquad \Leftrightarrow \qquad
+  z = \frac{1 + s T/2}{1 - s T/2}$$
+
+  $$H(z) = H_a(s) \Big|_{s = \frac{2}{T} \frac{1 - z^{-1}}{1 + z^{-1}}}$$
+
+- Properties:
+
+  - rational $H_a(s)$ $\rightarrow$ rational $H(z)$, same order $N$
+  - one-to-one mapping between the s-plane and the z-plane
+  - works on the whole $H_a(s)$, no need for partial fractions
+  - both the poles and the zeros are mapped
+
+### Where does it come from?
+
+- Consider an analog integrator: $H_a(s) = \frac{1}{s}$, $\quad y(t) = \int_{-\infty}^t x(\tau) d\tau$
+
+- Approximate the integral numerically with the trapezoidal rule:
+  $$y[n] = y[n-1] + \frac{T}{2} \left( x[n] + x[n-1] \right)$$
+
+- In the Z domain:
+  $$Y(z) (1 - z^{-1}) = \frac{T}{2} (1 + z^{-1}) X(z)
+  \quad \Rightarrow \quad
+  H(z) = \frac{T}{2} \cdot \frac{1 + z^{-1}}{1 - z^{-1}}$$
+
+- Comparing with $H_a(s) = \frac{1}{s}$:
+  $$\frac{1}{s} \leftrightarrow \frac{T}{2} \cdot \frac{1 + z^{-1}}{1 - z^{-1}}
+  \quad \Rightarrow \quad
+  s \leftrightarrow \frac{2}{T} \cdot \frac{1 - z^{-1}}{1 + z^{-1}}$$
+
+- Every integrator in the analog system is replaced by its trapezoidal approximation
+
+### Mapping of the s-plane to the z-plane
+
+- With $s = \sigma + j \Omega$:
+  $$|z|^2 = \frac{(1 + \sigma T/2)^2 + (\Omega T/2)^2}{(1 - \sigma T/2)^2 + (\Omega T/2)^2}$$
+
+  - $\sigma < 0$ $\rightarrow$ $|z| < 1$: the left half-plane maps inside the unit circle (stability preserved)
+  - $\sigma = 0$ $\rightarrow$ $|z| = 1$: the $j\Omega$ axis maps onto the unit circle
+
+- The **whole** $j\Omega$ axis, $\Omega \in (-\infty, \infty)$, maps **exactly once** onto the unit circle, $\omega \in (-\pi, \pi)$
+
+  - $\Rightarrow$ no aliasing!
+  - $\Omega = 0 \rightarrow z = 1$ $(\omega = 0)$
+  - $\Omega = \pm \infty \rightarrow z = -1$ $(\omega = \pm\pi)$
+  - analog zeros at infinity (e.g. low-pass filters) become zeros at $z = -1$
+
+### Mapping of the s-plane to the z-plane
+
+```{python}
+T = 2.0
+Om = np.tan(np.linspace(-0.4995, 0.4995, 3000) * np.pi)   # covers (almost) the whole axis
+cmap = plt.get_cmap("coolwarm")
+cols = cmap((np.arctan(Om) / (np.pi / 2) + 1) / 2)
+
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5.5))
+ax1.fill_between([-3, 0], -8.5, 8.5, color="gray", alpha=0.2)
+vis = np.abs(Om) <= 8
+ax1.scatter(np.zeros(vis.sum()), Om[vis], c=cols[vis], s=12, zorder=3)
+ax1.annotate(r"$\Omega \to +\infty$", xy=(0, 8.4), xytext=(0.4, 7.3), fontsize=12,
+             arrowprops=dict(arrowstyle="->"))
+ax1.annotate(r"$\Omega \to -\infty$", xy=(0, -8.4), xytext=(0.4, -7.8), fontsize=12,
+             arrowprops=dict(arrowstyle="->"))
+ax1.axhline(0, color="k", lw=0.8)
+ax1.set_xlim(-3, 3)
+ax1.set_ylim(-8.5, 8.5)
+ax1.set_xlabel(r"$\sigma$")
+ax1.set_ylabel(r"$j\Omega$")
+ax1.set_title("s-plane")
+ax1.set_xticks([0])
+
+zz = (1 + 1j * Om * T / 2) / (1 - 1j * Om * T / 2)
+th = np.linspace(0, 2 * np.pi, 400)
+ax2.fill(np.cos(th), np.sin(th), color="gray", alpha=0.2)
+ax2.plot(np.cos(th), np.sin(th), color="lightgray", lw=1)
+ax2.scatter(zz.real, zz.imag, c=cols, s=12, zorder=3)
+ax2.plot(-1, 0, "ko", ms=8)
+ax2.annotate(r"$\Omega = \pm\infty$", xy=(-1, 0), xytext=(-1.45, 0.12), fontsize=12)
+ax2.plot(1, 0, "ko", ms=8)
+ax2.annotate(r"$\Omega = 0$", xy=(1, 0), xytext=(1.05, 0.2), fontsize=12)
+ax2.axhline(0, color="k", lw=0.8)
+ax2.axvline(0, color="k", lw=0.8)
+ax2.set_xlim(-1.5, 1.5)
+ax2.set_ylim(-1.5, 1.5)
+ax2.set_aspect("equal")
+ax2.set_xlabel("Re(z)")
+ax2.set_ylabel("Im(z)")
+ax2.set_title("z-plane, bilinear transform")
+savefig(fig, "07_BilinearMapping.png")
+```
+
+![](fig/07_BilinearMapping.png){height=65% max-width=1000px}
+
+- Left half-plane (gray) $\rightarrow$ interior of the unit circle; colors show where each $\Omega$ lands
+
+### Frequency warping
+
+- On the unit circle $z = e^{j\omega}$:
+  $$s = \frac{2}{T} \cdot \frac{1 - e^{-j\omega}}{1 + e^{-j\omega}} = j \frac{2}{T} \tan\left(\frac{\omega}{2}\right)$$
+
+- The relation between the analog and digital frequency is **nonlinear**:
+  $$\Omega = \frac{2}{T} \tan\left(\frac{\omega}{2}\right)
+  \qquad \Leftrightarrow \qquad
+  \omega = 2 \arctan\left(\frac{\Omega T}{2}\right)$$
+
+  - low frequencies: almost linear, $\omega \approx \Omega T$
+  - high frequencies: strongly compressed, all $\Omega \in [\frac{2}{T}, \infty)$ squeezed into $\omega \in [\frac{\pi}{2}, \pi)$
+
+- This is the price for avoiding aliasing: **frequency warping**
+
+### Frequency warping
+
+```{python}
+T = 1.0
+Om = np.linspace(0, 20, 1000)
+fig, ax = plt.subplots(figsize=(10, 5.5))
+ax.plot(Om, 2 * np.arctan(Om * T / 2) / np.pi, lw=2.5, label=r"bilinear: $\omega = 2\arctan(\Omega T/2)$")
+ax.plot(Om, Om * T / np.pi, "k--", lw=1.5, label=r"linear: $\omega = \Omega T$")
+ax.axhline(1, color="gray", lw=1)
+for Ok in [2, 4, 6, 8, 10]:
+    wk = 2 * np.arctan(Ok * T / 2) / np.pi
+    ax.plot([Ok, Ok], [0, wk], color="C3", lw=1, ls=":")
+    ax.plot([0, Ok], [wk, wk], color="C3", lw=1, ls=":")
+    ax.plot(Ok, wk, "o", color="C3")
+ax.set_xlim(0, 20)
+ax.set_ylim(0, 1.1)
+ax.set_yticks([0, 0.25, 0.5, 0.75, 1])
+ax.set_yticklabels(["0", r"$\pi/4$", r"$\pi/2$", r"$3\pi/4$", r"$\pi$"])
+ax.set_xlabel(r"analog frequency $\Omega$ [rad/s], for $T = 1$")
+ax.set_ylabel(r"digital $\omega$ [rad/sample]")
+ax.legend(loc="lower right")
+savefig(fig, "07_Warping.png")
+```
+
+![](fig/07_Warping.png){height=72% max-width=1000px}
+
+- Equally spaced analog frequencies (red) end up closer and closer together
+
+### Pre-warping
+
+- Warping moves the band edges $\Rightarrow$ **pre-warp** the specs before the analog design:
+
+  1. Digital specs: $\omega_p$, $\omega_s$, $\delta_1$, $\delta_2$
+  2. Pre-warp the band edges:
+     $$\Omega_p = \frac{2}{T} \tan\left(\frac{\omega_p}{2}\right), \quad \Omega_s = \frac{2}{T} \tan\left(\frac{\omega_s}{2}\right)$$
+  3. Design the analog filter $H_a(s)$ for $\Omega_p$, $\Omega_s$, $\delta_1$, $\delta_2$
+  4. Apply the bilinear transform, with the same $T$
+
+- $T$ cancels out $\Rightarrow$ choose any value (e.g. $T = 2$ gives simpler formulas)
+
+- The band edges land exactly where desired, only the shape in between is distorted
+
+  - fine for piecewise-constant responses (LP, HP, BP, BS filters)
+  - not suitable when a certain shape is required (e.g. a differentiator)
+
+### Bilinear transform: example
+
+- Design a first-order digital low-pass filter with cutoff ($-3$ dB) frequency $\omega_c = \frac{\pi}{2}$,
+  starting from the analog filter
+  $$H_a(s) = \frac{\Omega_c}{s + \Omega_c}$$
+
+- Choose $T = 2$, so $s = \frac{1 - z^{-1}}{1 + z^{-1}}$
+
+- Pre-warp: $\Omega_c = \tan\left(\frac{\omega_c}{2}\right) = \tan\left(\frac{\pi}{4}\right) = 1$
+
+- Substitute:
+  $$H(z) = \frac{1}{\frac{1 - z^{-1}}{1 + z^{-1}} + 1} = \frac{1 + z^{-1}}{(1 - z^{-1}) + (1 + z^{-1})} = \frac{1}{2}\left(1 + z^{-1}\right)$$
+
+### Bilinear transform: example (continued)
+
+- Result: $H(z) = \frac{1}{2}\left(1 + z^{-1}\right)$
+
+- Check: $|H(\frac{\pi}{2})| = \frac{1}{2} |1 + e^{-j\pi/2}| = \frac{\sqrt{2}}{2}$ ($-3$ dB) \checkmark
+
+  - the analog zero at $s = \infty$ became a zero at $z = -1$
+  - the result is the moving average filter of length 2!
+
+- Exercise: redo for $\omega_c = \frac{\pi}{3}$. (Result: $H(z) = 0.366 \frac{1 + z^{-1}}{1 - 0.268 z^{-1}}$)
+
+### Impulse invariance vs. bilinear transform
+
+```{python}
+T = 1.0
+wc = 0.6 * np.pi
+N = 4
+b, a = signal.butter(N, wc / T, analog=True)                       # no pre-warping
+bp, ap = signal.butter(N, 2 / T * np.tan(wc / 2), analog=True)     # pre-warped
+bz_ii, az_ii = impinvar(b, a, T)
+bz_b, az_b = signal.bilinear(b, a, fs=1 / T)
+bz_bp, az_bp = signal.bilinear(bp, ap, fs=1 / T)
+
+ww = np.linspace(1e-3, np.pi, 4096)
+_, Ha = signal.freqs(b, a, worN=ww / T)
+fig, ax = plt.subplots(figsize=(11, 5.6))
+ax.plot(ww / np.pi, db(Ha), "k--", lw=2, label=r"analog, $\omega = \Omega T$")
+for (bb, aa), name in [((bz_ii, az_ii), "impulse invariance"),
+                       ((bz_b, az_b), "bilinear, no pre-warping"),
+                       ((bz_bp, az_bp), "bilinear, with pre-warping")]:
+    _, H = signal.freqz(bb, aa, worN=ww)
+    ax.plot(ww / np.pi, db(H), lw=2.2, label=name)
+ax.axhline(-3, color="gray", lw=1, ls=":")
+ax.axvline(0.6, color="gray", lw=1, ls=":")
+freq_axis(ax)
+ax.set_ylim(-60, 5)
+ax.set_ylabel(r"$|H(\omega)|$ [dB]")
+ax.set_title(r"Butterworth $N = 4$, desired cutoff $\omega_c = 0.6\pi$")
+ax.legend(loc="lower left", fontsize=11)
+savefig(fig, "07_IIRComparison.png")
+```
+
+![](fig/07_IIRComparison.png){height=72% max-width=1000px}
+
+- Impulse invariance: aliasing near $\pi$. Bilinear: cutoff moves lower, unless pre-warped
+
+### Impulse invariance vs. bilinear transform
+
+|                        | Impulse invariance               | Bilinear transform                          |
+|------------------------|----------------------------------|---------------------------------------------|
+| Principle              | $h[n] = T h_a(nT)$               | $s = \frac{2}{T} \frac{1 - z^{-1}}{1 + z^{-1}}$ |
+| Poles                  | $p_k \rightarrow e^{p_k T}$      | $p_k \rightarrow \frac{1 + p_k T/2}{1 - p_k T/2}$ |
+| Stability              | preserved                        | preserved                                   |
+| Frequency mapping      | linear, $\omega = \Omega T$      | nonlinear (warping)                         |
+| Aliasing               | yes                              | no                                          |
+| Suitable for           | LP, BP                           | LP, HP, BP, BS                              |
+| Preserves              | impulse response shape           | magnitude response levels (ripples)         |
+
+- In practice, the bilinear transform is the standard method
+
+### Frequency transformations
+
+- Usually only the analog **low-pass** prototype is designed ($\Omega_c = 1$)
+
+- Other types are obtained by substituting $s$ in the analog domain:
+
+  | Desired filter | Substitution |
+  |----------------|--------------|
+  | Low-pass, cutoff $\Omega_c$ | $s \rightarrow \frac{s}{\Omega_c}$ |
+  | High-pass, cutoff $\Omega_c$ | $s \rightarrow \frac{\Omega_c}{s}$ |
+  | Band-pass, $[\Omega_1, \Omega_2]$ | $s \rightarrow \frac{s^2 + \Omega_1 \Omega_2}{s (\Omega_2 - \Omega_1)}$ |
+  | Band-stop, $[\Omega_1, \Omega_2]$ | $s \rightarrow \frac{s (\Omega_2 - \Omega_1)}{s^2 + \Omega_1 \Omega_2}$ |
+
+- Then apply the bilinear transform (with the pre-warped band edges)
+
+- Band-pass and band-stop double the order of the filter
+
+### IIR filter design in Matlab
+
+- Transformations:
+
+```matlab
+[bz, az] = impinvar(b, a, Fs);      % impulse invariance
+[bz, az] = bilinear(b, a, Fs);      % bilinear
+[bz, az] = bilinear(b, a, Fs, Fp);  % pre-warped at Fp
+```
+
+- Complete design: analog prototype + pre-warping + bilinear transform, all in one function:
+
+```matlab
+[N, Wn] = buttord(wp/pi, ws/pi, Ap, As); % min. order
+[b, a]  = butter(N, Wn);           % Butterworth
+[b, a]  = cheby1(N, Ap, Wn);       % Chebyshev I
+[b, a]  = cheby2(N, As, Wn);       % Chebyshev II
+[b, a]  = ellip(N, Ap, As, Wn);    % Elliptic
+[b, a]  = butter(N, Wn, 'high');   % or 'bandpass', 'stop'
+```
+
+- See Lab 11 for examples
+
+## VII.4 Summary
+
+### FIR vs. IIR filters
+
+|                           | FIR                                     | IIR                                   |
+|---------------------------|-----------------------------------------|---------------------------------------|
+| Linear phase              | yes, exactly                            | no                                    |
+| Stability                 | always stable                           | must be checked                       |
+| Order for the same specs  | high (tens or hundreds)                 | low (a few)                           |
+| Computations per sample   | many                                    | few                                   |
+| Sensitivity to rounding   | low                                     | higher (poles near the unit circle)   |
+| Design methods            | window, frequency sampling, equiripple  | from analog: impulse invariance, bilinear |
+
+- Choose FIR when the phase matters (audio, images, data transmission)
+
+- Choose IIR when computations must be minimal and phase distortions are acceptable
