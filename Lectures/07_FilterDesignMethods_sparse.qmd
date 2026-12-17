@@ -1,0 +1,286 @@
+---
+title: "Chapter VII. Filter Design Methods"
+header-includes:
+  - \usepackage{tikz}
+  - \usetikzlibrary{positioning}
+---
+
+<!--
+Sparse version for presenting in class: only the essentials on the slides,
+derivations and examples at the whiteboard.
+The full version (for home study) is 07_FilterDesignMethods.qmd,
+which also generates the figures fig/07_*.png used here.
+-->
+
+## VII.1 Filter specifications
+
+### Filter specifications
+
+![](fig/07_Specs.png){height=62% max-width=1000px}
+
+- Passband: $1 - \delta_1 \leq |H(\omega)| \leq 1 + \delta_1$
+- Stopband: $|H(\omega)| \leq \delta_2$
+
+- **Whiteboard:** specs in dB ($A_p$, $A_s$)
+
+### Design methods
+
+- **FIR filters**:
+  - Window method
+  - Frequency sampling
+
+- **IIR filters**, starting from an analog filter:
+  - Impulse invariance
+  - Bilinear transform
+
+## VII.2 FIR filter design
+
+### Window method: the idea
+
+1. Take the **ideal** filter $H_d(\omega)$ $\rightarrow$ its impulse response $h_d[n]$
+
+2. **Truncate** it with a window $w[n]$ of length $M + 1$
+
+3. **Delay** it by $M/2$ to make it causal
+
+### Window method: the idea
+
+![](fig/07_WindowSteps.png){height=80% max-width=1000px}
+
+### Step 1: Ideal impulse response
+
+- Inverse DTFT of the ideal response (zero phase):
+  $$h_d[n] = \frac{1}{2\pi} \int_{-\pi}^{\pi} H_d(\omega) e^{j \omega n} d\omega$$
+
+- **Whiteboard:** ideal low-pass filter
+
+- **Question:** high-pass? band-pass?
+
+### Steps 2 and 3: Truncate and delay
+
+- Truncate:
+  $$h_{zp}[n] = h_d[n] \cdot w[n], \quad n = -\frac{M}{2}, \dots, \frac{M}{2}$$
+
+- Delay:
+  $$h[n] = h_{zp}\left[n - \frac{M}{2}\right], \quad n = 0, \dots, M$$
+
+- **Question:** what does the delay do to the phase?
+
+### Truncation causes ripples
+
+![](img/Gibbs.png){height=72%}
+
+- **Question:** does a longer rectangular window remove the ripples?
+
+### Why ripples?
+
+- Multiplication in time = convolution in frequency:
+  $$H(\omega) = \frac{1}{2\pi} H_d(\omega) \circledast W(\omega)$$
+
+- **Whiteboard:** central lobe $\rightarrow$ ?, secondary lobes $\rightarrow$ ?
+
+### Windows
+
+![](fig/07_Windows.png){width=100% max-width=1000px}
+
+- Smooth window $\rightarrow$ lower secondary lobes, wider central lobe
+
+### Windows
+
+| Window      | Min. stopband attenuation | Transition width $\Delta \omega$ |
+|-------------|:-------------------------:|:--------------------------------:|
+| Rectangular | $21$ dB                   | $\approx 1.8 \pi / M$            |
+| Hann        | $44$ dB                   | $\approx 6.2 \pi / M$            |
+| Hamming     | $53$ dB                   | $\approx 6.6 \pi / M$            |
+| Blackman    | $74$ dB                   | $\approx 11 \pi / M$             |
+
+\vspace{0.5cm}
+
+- Window type $\rightarrow$ attenuation
+- Order $M$ $\rightarrow$ transition width
+
+### Windows: effect on the filter
+
+![](fig/07_WindowFilters.png){height=80% max-width=1000px}
+
+### Example
+
+- Design a low-pass FIR filter of order $M = 4$, cutoff $\omega_c = \frac{\pi}{4}$:
+
+  - with a rectangular window
+  - with a Hamming window
+
+- **Whiteboard**
+
+### Example: result
+
+![](fig/07_WindowExample.png){height=80% max-width=1000px}
+
+### Window method in Matlab
+
+```matlab
+h = fir1(M, wc/pi);           % low-pass, Hamming window
+h = fir1(M, wc/pi, 'high');   % high-pass
+h = fir1(M, [w1 w2]/pi);      % band-pass
+```
+
+\vspace{0.5cm}
+
+- Frequencies normalized to $\pi$
+
+### Frequency sampling
+
+- Impose the DFT of the filter:
+  $$H[k] = H_d[k], \quad k = 0, \dots, M-1$$
+
+- Then:
+  $$h[n] = \textrm{IDFT}\{H_d[k]\}$$
+
+- **Whiteboard:** example
+
+### Frequency sampling
+
+![](fig/07_FreqSampling.png){width=100% max-width=1000px}
+
+- **Question:** what happens between the samples?
+
+## VII.3 IIR filter design
+
+### IIR filters from analog filters
+
+```{=latex}
+\begin{center}
+\begin{tikzpicture}[>=stealth, thick, node distance=0.9cm,
+  box/.style={draw, rounded corners, align=center, minimum height=1.1cm, font=\footnotesize}]
+\node[box, fill=yellow!15] (ds) {Digital specs\\$\omega_p, \omega_s, \delta_1, \delta_2$};
+\node[box, right=of ds] (as) {Analog specs\\$\Omega_p, \Omega_s, \delta_1, \delta_2$};
+\node[box, right=of as] (ha) {Analog filter\\$H_a(s)$};
+\node[box, right=of ha, fill=green!15] (hz) {Digital filter\\$H(z)$};
+\draw[->] (ds) -- node[above, font=\scriptsize] {1} (as);
+\draw[->] (as) -- node[above, font=\scriptsize] {2} (ha);
+\draw[->] (ha) -- node[above, font=\scriptsize] {3} (hz);
+\end{tikzpicture}
+\end{center}
+```
+
+- The transformation $s \rightarrow z$ must map:
+  - left half-plane $\rightarrow$ inside of the unit circle (stability)
+  - axis $j\Omega$ $\rightarrow$ unit circle (frequency response)
+
+### Analog prototype filters
+
+![](fig/07_AnalogPrototypes.png){height=80% max-width=1000px}
+
+### Impulse invariance
+
+- Sample the analog impulse response:
+  $$h[n] = T \cdot h_a(nT)$$
+
+- Rule:
+  $$\frac{A_k}{s - p_k} \quad \rightarrow \quad \frac{T A_k}{1 - e^{p_k T} z^{-1}}$$
+
+- **Whiteboard:** derivation
+
+### Impulse invariance: mapping $z = e^{sT}$
+
+![](fig/07_ImpinvarMapping.png){height=72% max-width=1000px}
+
+- **Question:** what is the problem with this mapping?
+
+### Impulse invariance: aliasing
+
+![](fig/07_ImpinvarAliasing.png){width=100% max-width=1000px}
+
+- **Question:** can we design a high-pass filter this way?
+
+### Impulse invariance: example
+
+- Convert to digital, with impulse invariance:
+  $$H_a(s) = \frac{1}{(s+1)(s+2)}$$
+
+- **Whiteboard**
+
+- Matlab: `impinvar(b, a, Fs)`
+
+### Bilinear transform
+
+- Replace $s$ by:
+  $$s = \frac{2}{T} \cdot \frac{1 - z^{-1}}{1 + z^{-1}}$$
+
+- **Whiteboard:** where does it come from?
+
+### Bilinear transform: mapping
+
+![](fig/07_BilinearMapping.png){height=72% max-width=1000px}
+
+- The whole $j\Omega$ axis maps exactly once on the unit circle $\Rightarrow$ no aliasing
+
+### Frequency warping
+
+$$\Omega = \frac{2}{T} \tan\left(\frac{\omega}{2}\right)$$
+
+![](fig/07_Warping.png){height=65% max-width=1000px}
+
+### Pre-warping
+
+1. Digital specs: $\omega_p$, $\omega_s$
+
+2. Pre-warp:
+   $$\Omega_p = \frac{2}{T} \tan\left(\frac{\omega_p}{2}\right), \quad \Omega_s = \frac{2}{T} \tan\left(\frac{\omega_s}{2}\right)$$
+
+3. Design the analog filter $H_a(s)$
+
+4. Apply the bilinear transform
+
+\vspace{0.3cm}
+
+- **Question:** what value should we choose for $T$?
+
+### Bilinear transform: example
+
+- Design a first-order digital low-pass filter, cutoff $\omega_c = \frac{\pi}{2}$,
+  from:
+  $$H_a(s) = \frac{\Omega_c}{s + \Omega_c}$$
+
+- **Whiteboard**
+
+- **Question:** do you recognize the result?
+
+### Impulse invariance vs. bilinear transform
+
+![](fig/07_IIRComparison.png){height=80% max-width=1000px}
+
+### IIR filter design in Matlab
+
+```matlab
+[N, Wn] = buttord(wp/pi, ws/pi, Ap, As);
+[b, a]  = butter(N, Wn);
+[b, a]  = cheby1(N, Ap, Wn);
+[b, a]  = ellip(N, Ap, As, Wn);
+```
+
+\vspace{0.5cm}
+
+- These use the bilinear transform, with pre-warping
+
+## VII.4 Summary
+
+### FIR vs. IIR filters
+
+|                          | FIR                   | IIR                         |
+|--------------------------|-----------------------|-----------------------------|
+| Linear phase             | yes                   | no                          |
+| Stability                | always                | must be checked             |
+| Order for the same specs | high                  | low                         |
+| Design                   | window, freq. sampling | impulse invariance, bilinear |
+
+### To remember
+
+- Window method: ideal $h_d[n]$, truncate, delay
+  - window type $\rightarrow$ attenuation, order $\rightarrow$ transition width
+
+- Impulse invariance: $h[n] = T h_a(nT)$
+  - linear frequency mapping, but aliasing
+
+- Bilinear transform: $s = \frac{2}{T} \frac{1 - z^{-1}}{1 + z^{-1}}$
+  - no aliasing, but frequency warping $\rightarrow$ pre-warp
